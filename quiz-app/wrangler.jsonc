@@ -1,0 +1,11 @@
+{
+  // Cloudflare Worker 配置：后端入口 src/index.js，静态资源目录 public/。
+  // D1 绑定在 Worker 控制台 → 设置 → 绑定 里配置，绑定名 DB。
+  "name": "dayu-quiz",
+  "compatibility_date": "2026-12-07",
+  "main": "src/index.js",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  }
+}
