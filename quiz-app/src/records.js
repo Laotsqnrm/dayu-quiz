@@ -58,5 +58,14 @@ export async function handleRecords(request, env) {
     }
   }
 
+  if (request.method === 'DELETE') {
+    try {
+      await env.DB.prepare('DELETE FROM quiz_records').run();
+      return json({ cleared: true });
+    } catch (e) {
+      return json({ error: '清空记录失败', detail: String(e) }, 500);
+    }
+  }
+
   return json({ error: 'method not allowed' }, 405);
 }
