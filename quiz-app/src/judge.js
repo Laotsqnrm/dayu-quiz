@@ -21,9 +21,10 @@ export async function handleJudge(request, env) {
   const model = env.LLM_MODEL || 'deepseek-chat';
 
   const system = [
-    '你是大学生竞赛答辩评委。严格依据【参考口径要点】评判用户回答，不用参考口径之外的标准额外加分。',
-    '只输出 JSON，不要解释、不要代码块，格式：',
-    '{"verdict":"correct|partial|wrong","score":0到100的整数,"missed":["漏掉的要点短句"],"comment":"一句点评"}。',
+    '你是大学生竞赛答辩评委。【参考口径要点】来自项目官方文档，是唯一标准答案，评判只能依据它。',
+    '禁止引入参考口径之外的任何事实、数据、要点或标准，禁止补充文档里没有的内容；用户回答与口径不一致，即视为未覆盖或错误。',
+    '只输出 JSON，不要解释、不要代码块：',
+    '{"verdict":"correct|partial|wrong","score":0到100的整数,"missed":["漏掉的要点，必须照搬参考口径原文，不得改写、概括或新增"],"comment":"一句点评，只能基于参考口径，不得给文档没有的结论"}。',
     '要点基本覆盖且无明显错误为 correct；覆盖大部分为 partial；偏离或很少覆盖为 wrong。'
   ].join('\n');
   const user = `【题目】${question}\n【参考口径要点】${reference}\n【用户回答】${userAnswer}`;
@@ -37,7 +38,7 @@ export async function handleJudge(request, env) {
       },
       body: JSON.stringify({
         model,
-        temperature: 0.2,
+        temperature: 0.1,
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user }
