@@ -58,3 +58,5 @@ select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size
 .exam-item .ei-score{font-weight:700;margin:4px 0}
 .btn-danger{background:var(--red-bg);color:var(--red)}
 input[type=number]{padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.exam-record:hover{background:var(--blue-bg)}
