@@ -5,7 +5,7 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "quiz-db",
+      "database_name": "7c939d96-1f66-4519-be83-519a96e51204",
       // 运行 `npx wrangler d1 create quiz-db` 后，把返回的 database_id 粘到这里
       "database_id": "YOUR_D1_DATABASE_ID"
     }
