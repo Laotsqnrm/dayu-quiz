@@ -1,0 +1,13 @@
+{
+  // Cloudflare Pages 项目配置
+  "compatibility_date": "2026-12-07",
+  "pages_build_output_dir": ".",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "quiz-db",
+      // 运行 `npx wrangler d1 create quiz-db` 后，把返回的 database_id 粘到这里
+      "database_id": "YOUR_D1_DATABASE_ID"
+    }
+  ]
+}
