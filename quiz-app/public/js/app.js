@@ -14,6 +14,10 @@ let state = {
 const PRIO_TAG = { '★': 't-star', '▲': 't-up', '●': 't-ok' };
 const VERDICT_LABEL = { correct: '答对', partial: '部分对', wrong: '答错' };
 const VERDICT_CLS = { correct: 'v-correct', partial: 'v-partial', wrong: 'v-wrong' };
+const MODE_LABEL = { self: '自测', ai: 'AI 评判', 'exam-ai': '考试·AI', 'exam-summary': '考试总结' };
+
+// 统计/错题只算逐题记录，考试总结单算
+function isSummary(r) { return r.mode === 'exam-summary'; }
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({
@@ -27,10 +31,9 @@ async function init() {
 }
 
 function wrongIds() {
-  // 按连续分数：低于 60 分算未通过，进入待巩固 / 错题重做
-  return [...new Set(state.records.filter(r => (Number(r.score) || 0) < 60).map(r => r.question_id))];
+  // 按连续分数：低于 60 分算未通过，进入待巩固 / 错题重做；排除考试总结
+  return [...new Set(state.records.filter(r => !isSummary(r) && (Number(r.score) || 0) < 60).map(r => r.question_id))];
 }
-
 
 function pickQuestion(wrongOnly) {
   const pool = wrongOnly ? QUESTIONS.filter(q => wrongIds().includes(q.id)) : QUESTIONS;
@@ -50,9 +53,10 @@ function render() {
 
 // ===== 首页 =====
 function renderHome() {
-  const total = state.records.length;
-  const correct = state.records.filter(r => r.verdict === 'correct').length;
-  const acc = total ? Math.round(correct / total * 100) : 0;
+  const pool = state.records.filter(r => !isSummary(r));
+  const total = pool.length;
+  const passed = pool.filter(r => (Number(r.score) || 0) >= 60);
+  const acc = total ? Math.round(passed.length / total * 100) : 0;
   app.innerHTML = `
     <div class="card">
       <h2>开始刷题</h2>
@@ -69,7 +73,7 @@ function renderHome() {
         <input id="exam-count" type="number" min="1" max="${QUESTIONS.length}" value="30" style="width:80px">
         <button class="btn btn-blue" id="btn-exam">顺序考试（满分 100）</button>
       </div>
-      <p class="muted">累计 ${total} 题 · 正确率 ${acc}% · 题库 ${QUESTIONS.length} 题</p>
+      <p class="muted">累计 ${total} 题 · 通过率 ${acc}%（≥60 分）· 题库 ${QUESTIONS.length} 题</p>
     </div>`;
 
   app.querySelectorAll('input[name=mode]').forEach(r =>
@@ -100,7 +104,6 @@ function startExam() {
   state.draft = '';
   renderQuiz();
 }
-
 
 // ===== 答题页 =====
 function renderQuiz() {
@@ -143,26 +146,28 @@ async function onSubmit() {
       reference: (q.answer + ' ' + (q.extra || '')).trim(),
       userAnswer: ans
     });
-    const rec = buildRecord(q, ans, res.verdict, res.score, res.missed || [], res.comment || '', 'ai');
+    const recMode = (state.exam && state.exam.active) ? 'exam-ai' : 'ai';
+    const rec = buildRecord(q, ans, res.verdict, res.score, res.missed || [], res.comment || '', recMode);
     await API.saveRecord(rec);
-    afterAnswered(rec);
+    await afterAnswered(rec);
   } catch (e) {
     hint.textContent = 'AI 评判不可用：' + esc(e.message) + '，可切回自测对照。';
   }
 }
 
 // 答完一题后的分流：考试继续下一题 / 练习出结果页
-function afterAnswered(rec) {
+async function afterAnswered(rec) {
   const exam = state.exam;
   if (exam && exam.active) {
     exam.answers.push(rec);
+    state.records.unshift(rec);
     if (exam.index + 1 < exam.queue.length) {
       exam.index++;
       state.current = exam.queue[exam.index];
       state.draft = '';
       renderQuiz();
     } else {
-      finishExam();
+      await finishExam();
     }
   } else {
     state.records.unshift(rec);
@@ -207,7 +212,7 @@ function renderSelfReview() {
     score = Math.max(0, Math.min(100, Math.round(score)));
     const rec = buildRecord(q, state.draft, verdict, score, [], '自测自评', 'self');
     await API.saveRecord(rec);
-    afterAnswered(rec);
+    await afterAnswered(rec);
   };
 }
 
@@ -250,7 +255,7 @@ function renderResult(rec) {
 }
 
 // ===== 考试结算 =====
-function finishExam() {
+async function finishExam() {
   const exam = state.exam;
   const n = exam.queue.length;
   const weight = 100 / n;
@@ -262,7 +267,25 @@ function finishExam() {
     counts[a.verdict] = (counts[a.verdict] || 0) + 1;
   });
   total = Math.round(total * 10) / 10;
-  state.examSummary = { total, n, counts, answers: exam.answers };
+  const summaryVerdict = total >= 85 ? 'correct' : total >= 50 ? 'partial' : 'wrong';
+  const summaryRec = {
+    question_id: 'EXAM-' + Date.now(),
+    group: '',
+    priority: '',
+    question: `顺序考试（${n} 题）· 总分`,
+    user_answer: '',
+    verdict: summaryVerdict,
+    score: total,
+    missed: [],
+    comment: `答对 ${counts.correct} · 部分对 ${counts.partial} · 答错 ${counts.wrong}`,
+    reference: '',
+    extra: '',
+    mode: 'exam-summary',
+    created_at: new Date().toISOString()
+  };
+  await API.saveRecord(summaryRec);
+  state.records.unshift(summaryRec);
+  state.examSummary = { total, n, counts, answers: exam.answers, summaryRec };
   state.exam.active = false;
   renderExamResult();
 }
@@ -304,6 +327,11 @@ function renderHistory() {
         <button class="btn btn-danger" id="btn-clear" style="margin-left:auto">清空全部记录</button>
       </div>
       <div class="row">
+        <select id="f-source">
+          <option value="全部">全部类型</option>
+          <option value="练习">练习记录</option>
+          <option value="考试">考试记录</option>
+        </select>
         <select id="f-verdict">
           <option value="全部">全部判定</option>
           <option value="correct">答对</option>
@@ -315,21 +343,35 @@ function renderHistory() {
       <div id="h-list"></div>
     </div>`;
   const draw = () => {
+    const fs = document.getElementById('f-source').value;
     const fv = document.getElementById('f-verdict').value;
     const fg = document.getElementById('f-group').value;
-    const list = state.records.filter(r =>
-      (fv === '全部' || r.verdict === fv) && (fg === '全部' || r.group === fg));
+    const list = state.records.filter(r => {
+      const isExam = r.mode === 'exam-ai' || r.mode === 'exam-summary';
+      const matchSource = fs === '全部' || (fs === '考试' ? isExam : !isExam);
+      return matchSource &&
+        (fv === '全部' || r.verdict === fv) &&
+        (fg === '全部' || r.group === fg);
+    });
     document.getElementById('h-list').innerHTML = list.length
-      ? list.map(r => `
+      ? list.map(r => {
+        const score = r.score != null ? ` · ${r.score} 分` : '';
+        const verdictHtml = r.verdict
+          ? `<span class="${VERDICT_CLS[r.verdict]}">${VERDICT_LABEL[r.verdict] || r.verdict}${score}</span>` : '';
+        return `
         <div class="hitem">
-          <div class="hmeta">${esc(r.created_at)} · ${r.mode === 'ai' ? 'AI 评判' : '自测'} · ${VERDICT_LABEL[r.verdict] || r.verdict}${r.score != null ? ' · ' + r.score + ' 分' : ''}</div>
+          <div class="hmeta">${esc(r.created_at)} · ${MODE_LABEL[r.mode] || r.mode} · ${verdictHtml}</div>
           <div class="hq">${esc(r.question_id)} · ${esc(r.question)}</div>
-          <div class="ha">你的回答：${esc(r.user_answer)}</div>
-          <div class="ha">参考：${esc(r.reference)}</div>
+          ${r.user_answer ? `<div class="ha">你的回答：${esc(r.user_answer)}</div>` : ''}
+          ${r.comment && !isSummary(r) ? `<div class="ha">点评：${esc(r.comment)}</div>` : ''}
+          ${isSummary(r) && r.comment ? `<div class="ha">${esc(r.comment)}</div>` : ''}
+          ${r.reference ? `<div class="ha">参考：${esc(r.reference)}</div>` : ''}
           ${r.missed && r.missed.length ? `<div class="ha">漏掉：${esc(r.missed.join('、'))}</div>` : ''}
-        </div>`).join('')
+        </div>`;
+      }).join('')
       : '<p class="muted">暂无记录</p>';
   };
+  document.getElementById('f-source').onchange = draw;
   document.getElementById('f-verdict').onchange = draw;
   document.getElementById('f-group').onchange = draw;
   document.getElementById('btn-clear').onclick = async () => {
@@ -343,15 +385,16 @@ function renderHistory() {
 
 // ===== 统计 =====
 function renderStats() {
-  const total = state.records.length;
-  const passed = state.records.filter(r => (Number(r.score) || 0) >= 60);
+  const pool = state.records.filter(r => !isSummary(r));
+  const total = pool.length;
+  const passed = pool.filter(r => (Number(r.score) || 0) >= 60);
   const acc = total ? Math.round(passed.length / total * 100) : 0;
-  const correct = state.records.filter(r => r.verdict === 'correct').length;
-  const partial = state.records.filter(r => r.verdict === 'partial').length;
-  const wrong = state.records.filter(r => r.verdict === 'wrong').length;
+  const correct = pool.filter(r => r.verdict === 'correct').length;
+  const partial = pool.filter(r => r.verdict === 'partial').length;
+  const wrong = pool.filter(r => r.verdict === 'wrong').length;
 
   const byGroup = 'ABCDEFGHIJKLM'.split('').map(g => {
-    const rs = state.records.filter(r => r.group === g);
+    const rs = pool.filter(r => r.group === g);
     if (!rs.length) return null;
     const p = rs.filter(r => (Number(r.score) || 0) >= 60).length;
     return { g, acc: Math.round(p / rs.length * 100), n: rs.length };
@@ -373,7 +416,6 @@ function renderStats() {
         </div>`).join('') || '<p class="muted">暂无数据</p>'}
     </div>`;
 }
-
 
 // ===== 导航 =====
 document.querySelectorAll('.navbtn').forEach(b =>
