@@ -27,8 +27,10 @@ async function init() {
 }
 
 function wrongIds() {
-  return [...new Set(state.records.filter(r => r.verdict !== 'correct').map(r => r.question_id))];
+  // 按连续分数：低于 60 分算未通过，进入待巩固 / 错题重做
+  return [...new Set(state.records.filter(r => (Number(r.score) || 0) < 60).map(r => r.question_id))];
 }
+
 
 function pickQuestion(wrongOnly) {
   const pool = wrongOnly ? QUESTIONS.filter(q => wrongIds().includes(q.id)) : QUESTIONS;
@@ -92,11 +94,13 @@ function startExam() {
   if (!Number.isFinite(count)) count = 30;
   count = Math.max(1, Math.min(count, QUESTIONS.length));
   const queue = [...QUESTIONS].slice(0, count);   // 题库顺序，顺序作答
+  state.mode = 'ai';                              // 考试固定 AI 判定
   state.exam = { active: true, queue, index: 0, answers: [], count: queue.length };
   state.current = queue[0];
   state.draft = '';
   renderQuiz();
 }
+
 
 // ===== 答题页 =====
 function renderQuiz() {
@@ -340,22 +344,23 @@ function renderHistory() {
 // ===== 统计 =====
 function renderStats() {
   const total = state.records.length;
+  const passed = state.records.filter(r => (Number(r.score) || 0) >= 60);
+  const acc = total ? Math.round(passed.length / total * 100) : 0;
   const correct = state.records.filter(r => r.verdict === 'correct').length;
   const partial = state.records.filter(r => r.verdict === 'partial').length;
   const wrong = state.records.filter(r => r.verdict === 'wrong').length;
-  const acc = total ? Math.round(correct / total * 100) : 0;
 
   const byGroup = 'ABCDEFGHIJKLM'.split('').map(g => {
     const rs = state.records.filter(r => r.group === g);
     if (!rs.length) return null;
-    const c = rs.filter(r => r.verdict === 'correct').length;
-    return { g, acc: Math.round(c / rs.length * 100), n: rs.length };
+    const p = rs.filter(r => (Number(r.score) || 0) >= 60).length;
+    return { g, acc: Math.round(p / rs.length * 100), n: rs.length };
   }).filter(Boolean);
 
   app.innerHTML = `
     <div class="stat-grid">
       <div class="stat-box"><div class="stat-num">${total}</div><div class="stat-label">累计答题</div></div>
-      <div class="stat-box"><div class="stat-num">${acc}%</div><div class="stat-label">正确率</div></div>
+      <div class="stat-box"><div class="stat-num">${acc}%</div><div class="stat-label">通过率（≥60 分）</div></div>
       <div class="stat-box"><div class="stat-num">${wrongIds().length}</div><div class="stat-label">待巩固题</div></div>
     </div>
     <div class="card" style="margin-top:16px">
@@ -368,6 +373,7 @@ function renderStats() {
         </div>`).join('') || '<p class="muted">暂无数据</p>'}
     </div>`;
 }
+
 
 // ===== 导航 =====
 document.querySelectorAll('.navbtn').forEach(b =>
