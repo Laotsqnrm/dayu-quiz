@@ -127,6 +127,8 @@ async function onSubmit() {
 // ===== 自测：人工判分 =====
 function renderSelfReview() {
   const q = state.current;
+  let verdict = 'partial';
+  const defaultScore = { correct: 100, partial: 60, wrong: 20 };
   app.innerHTML = `
     <div class="card">
       <div class="qmeta"><span class="tag ${PRIO_TAG[q.priority] || 't-ok'}">${q.priority}</span> ${q.id}</div>
@@ -137,38 +139,33 @@ function renderSelfReview() {
       ${q.extra ? `<div class="extra">补充：${esc(q.extra)}</div>` : ''}
       <div class="row">
         <span>对照要点，自评：</span>
-        <button class="btn btn-blue" data-verdict="correct">答对</button>
         <button class="btn btn-amber" data-verdict="partial">部分对</button>
+        <button class="btn btn-blue" data-verdict="correct">答对</button>
         <button class="btn btn-red" data-verdict="wrong">答错</button>
       </div>
+      <div class="row">
+        <span>分数（0–100，按覆盖要点自己估）：</span>
+        <input id="self-score" type="number" min="0" max="100" value="60" style="width:90px">
+        <button class="btn btn-primary" id="btn-self-save">提交自评</button>
+      </div>
     </div>`;
-  app.querySelectorAll('[data-verdict]').forEach(b => b.onclick = async () => {
-    const verdict = b.dataset.verdict;
-    const score = { correct: 100, partial: 60, wrong: 20 }[verdict];
+  const scoreInput = document.getElementById('self-score');
+  app.querySelectorAll('[data-verdict]').forEach(b => b.onclick = () => {
+    verdict = b.dataset.verdict;
+    scoreInput.value = defaultScore[verdict];
+    app.querySelectorAll('[data-verdict]').forEach(x => x.classList.toggle('active', x === b));
+  });
+  document.getElementById('btn-self-save').onclick = async () => {
+    let score = Number(scoreInput.value);
+    if (!Number.isFinite(score)) score = defaultScore[verdict];
+    score = Math.max(0, Math.min(100, Math.round(score)));
     const rec = buildRecord(q, state.draft, verdict, score, [], '自测自评', 'self');
     await API.saveRecord(rec);
     state.records.unshift(rec);
     renderResult(rec);
-  });
-}
-
-function buildRecord(q, ans, verdict, score, missed, comment, mode) {
-  return {
-    question_id: q.id,
-    group: q.group,
-    priority: q.priority,
-    question: q.question,
-    user_answer: ans,
-    verdict,
-    score: score ?? null,
-    missed,
-    comment: comment || '',
-    reference: q.answer,
-    extra: q.extra || '',
-    mode,
-    created_at: new Date().toISOString()
   };
 }
+
 
 // ===== 结果页 =====
 function renderResult(rec) {
