@@ -6,7 +6,6 @@ const API = {
       if (!r.ok) throw new Error('records http ' + r.status);
       return await r.json();
     } catch (e) {
-      // 本地预览（后端未部署）时降级到浏览器本地存储
       return JSON.parse(localStorage.getItem('quiz_records_local') || '[]');
     }
   },
@@ -25,6 +24,15 @@ const API = {
       localStorage.setItem('quiz_records_local', JSON.stringify(ls));
       return rec;
     }
+  },
+  async clearRecords() {
+    try {
+      const r = await fetch('/api/records', { method: 'DELETE' });
+      if (!r.ok) throw new Error('clear http ' + r.status);
+    } catch (e) {
+      // 后端不可用时只清本地缓存
+    }
+    localStorage.removeItem('quiz_records_local');
   },
   async judge(payload) {
     const r = await fetch('/api/judge', {
